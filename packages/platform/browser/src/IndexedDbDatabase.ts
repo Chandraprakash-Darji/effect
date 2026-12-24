@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
 import * as Reactivity from "effect/reactivity/Reactivity"
+import * as Scheduler from "effect/Scheduler"
 import * as Semaphore from "effect/Semaphore"
 import * as IndexedDb from "./IndexedDb.ts"
 import * as IndexedDbQueryBuilder from "./IndexedDbQueryBuilder.ts"
@@ -488,7 +489,9 @@ const layer = <DatabaseName extends string>(
             ),
             Effect.provideService(IndexedDbQueryBuilder.IndexedDbTransaction, transaction)
           )
-          fiber = runForkWith(effect)
+          // The transaction commits once control returns to the event loop, so
+          // fibers that yield have to resume in microtasks.
+          fiber = runForkWith(effect, { scheduler: new Scheduler.MixedScheduler("sync") })
           fiber.addObserver((exit) => {
             if (exit._tag === "Failure") {
               transaction.abort()

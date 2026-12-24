@@ -251,6 +251,27 @@ describe("IndexedDbDatabase", { concurrent: false }, () => {
     }).pipe(provideMigration(Migration))
   })
 
+  it.effect("keeps the upgrade transaction open while fibers of a migration yield", () => {
+    const Table = IndexedDbTable.make({
+      name: "todo",
+      schema: Schema.Struct({ id: Schema.Number }),
+      keyPath: "id"
+    })
+    class Db extends IndexedDbDatabase.make(IndexedDbVersion.make(Table), (api) =>
+      Effect.gen(function*() {
+        yield* api.createObjectStore("todo")
+        const insert = (id: number) => Effect.andThen(Effect.yieldNow, api.from("todo").insert({ id }))
+        yield* Effect.all([insert(1), insert(2)], { concurrency: 2 })
+        yield* insert(3)
+      }))
+    {}
+
+    return Effect.gen(function*() {
+      const api = yield* Db.getQueryBuilder
+      assert.deepStrictEqual(yield* api.from("todo").select(), [{ id: 1 }, { id: 2 }, { id: 3 }])
+    }).pipe(provideMigration(Db))
+  })
+
   it.effect("aborts the versionchange transaction when a migration fails", () => {
     const Table = IndexedDbTable.make({
       name: "entries",
