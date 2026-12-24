@@ -1,5 +1,101 @@
 # effect
 
+## 4.3.0
+
+### Thanks to these issue reporters
+
+- @arnavsharma93 for [#12258](https://github.com/Effect-TS/effect/issues/12258)
+- @Makisuo for [#11866](https://github.com/Effect-TS/effect/issues/11866)
+- @joshchagani for [#12285](https://github.com/Effect-TS/effect/issues/12285)
+- @marbemac for [#12259](https://github.com/Effect-TS/effect/issues/12259), [#12260](https://github.com/Effect-TS/effect/issues/12260)
+- @jfet97 for [#12181](https://github.com/Effect-TS/effect/issues/12181)
+- @gabriel-astraaria for [#12234](https://github.com/Effect-TS/effect/issues/12234)
+- @wikirik-agent for [#11458](https://github.com/Effect-TS/effect/issues/11458), [#12248](https://github.com/Effect-TS/effect/issues/12248), [#12249](https://github.com/Effect-TS/effect/issues/12249)
+- @magoz for [#12254](https://github.com/Effect-TS/effect/issues/12254), [#12255](https://github.com/Effect-TS/effect/issues/12255)
+- @branikclimbs for [#12290](https://github.com/Effect-TS/effect/issues/12290), [#12294](https://github.com/Effect-TS/effect/issues/12294)
+- @mw10013 for [#12303](https://github.com/Effect-TS/effect/issues/12303)
+- @jfalava for [#12288](https://github.com/Effect-TS/effect/issues/12288)
+- @fgaudo for [#12251](https://github.com/Effect-TS/effect/issues/12251)
+- @thewilkybarkid for [#12263](https://github.com/Effect-TS/effect/issues/12263)
+
+### Minor Changes
+
+- [#12277](https://github.com/Effect-TS/effect/pull/12277) [`e709db3`](https://github.com/Effect-TS/effect/commit/e709db36585520d0fb988b2c6b5e8b0015bd1273) - Reject `HttpApi` request and response header schemas that encode to an array, which could never round trip, in the types.
+  
+  Declare list-valued headers with an explicit string codec:
+  
+  ```ts
+  // Before
+  headers: { "x-tags": Schema.Array(Schema.String) }
+  
+  // After
+  headers: { "x-tags": Schema.fromJsonString(Schema.Array(Schema.String)) }
+  ```
+  
+  The OpenAPI generator's `httpapi` format now generates header parameters without a primitive schema, including those that use `content` instead of `schema`, as strings, with a `header-parameter-approximated` warning.
+
+- [#11871](https://github.com/Effect-TS/effect/pull/11871) [`d601b69`](https://github.com/Effect-TS/effect/commit/d601b69dda14626477ba4396677bea7676468639) - Add `Number.remainderNative` for remainders with JavaScript's native `%` semantics.
+
+### Patch Changes
+
+- [#12304](https://github.com/Effect-TS/effect/pull/12304) [`2e76735`](https://github.com/Effect-TS/effect/commit/2e767354be1a6333d44436f2168f3947340110b0) - Fix `AgUi.fromStreamParts` and `AgUiServer.agent` reusing AG-UI message ids when a provider repeats part ids, and open and close messages for models that stream deltas without start and end parts.
+
+- [#12276](https://github.com/Effect-TS/effect/pull/12276) [`03fe694`](https://github.com/Effect-TS/effect/commit/03fe6942b01856fe610d7ccff3674863314e7ad2) - Fix `Atom.batch` rebuilding a remounted atom when its `Atom.withEquality` dependency keeps an equal value.
+
+- [#12220](https://github.com/Effect-TS/effect/pull/12220) [`164baa0`](https://github.com/Effect-TS/effect/commit/164baa02105df628823a558778e3b2bbe85b9829) - Fix `Effect.catchFilter` ignoring the filter's failure when it re-fails, `Effect.catchIf` and `Effect.catchTag` re-failing with later errors that match, and `unwrapReason` dropping other typed errors in the cause.
+
+- [#12231](https://github.com/Effect-TS/effect/pull/12231) [`d255d57`](https://github.com/Effect-TS/effect/commit/d255d5754be4a4de414f55a223143ee1a5b24368) - Close source iterators when `Effect`, `Stream` and `Channel` consumers stop before exhausting them.
+
+- [#12213](https://github.com/Effect-TS/effect/pull/12213) [`7670253`](https://github.com/Effect-TS/effect/commit/76702537a3cdbdd494963dfbc05e7e49402ecc4e) - Fix persisted requests and stream acks for a repeatedly defecting cluster entity stalling other entities on the same runner.
+
+- [#11801](https://github.com/Effect-TS/effect/pull/11801) [`c767b3d`](https://github.com/Effect-TS/effect/commit/c767b3d16ee83611a77e4768e2da47efc5c59d36) - `Context.merge` no longer copies every service when the other context is the same or only adds to it, making `Stream.toPull` and scope finalizers cheaper with large contexts.
+
+- [#12282](https://github.com/Effect-TS/effect/pull/12282) [`5d34875`](https://github.com/Effect-TS/effect/commit/5d34875b896ff71b77fca8281a3937431ec4e9c2) - Fix controlled fields in `effect/ui/html` losing the Model's value when a form around the mounted app is reset, or when they are reset or removed during composition.
+
+- [#12246](https://github.com/Effect-TS/effect/pull/12246) [`c59d269`](https://github.com/Effect-TS/effect/commit/c59d2692ebbc1e86678f9628aae1d74132d25a9b) - Fix `Cookies.fromSetCookie` to parse `Expires` as a user agent does (RFC 6265): the date is always read as UTC, any time zone in it is ignored, and dates that are not valid cookie dates are dropped.
+
+- [#12297](https://github.com/Effect-TS/effect/pull/12297) [`c68adb5`](https://github.com/Effect-TS/effect/commit/c68adb5cfad8e78caead531ce9baf1e7ea6c24cf) - Add `Csv.decodeSchemaResult` and `Csv.decodeSchemaStringResult` to report invalid records with their position instead of failing the stream.
+
+- [#12235](https://github.com/Effect-TS/effect/pull/12235) [`aee46e2`](https://github.com/Effect-TS/effect/commit/aee46e2211042ce689d203475b4651bd0d0e73cf) - Add a `nullMarker` option to `Csv.decode` and `Csv.decodeString` that decodes matching unquoted cells as `null`.
+
+- [#12302](https://github.com/Effect-TS/effect/pull/12302) [`d2f3d78`](https://github.com/Effect-TS/effect/commit/d2f3d7841cb4da224751873bf0d54b35f66f7be0) - Support `nullMarker` in `Csv.decodeWithPosition`, so resumable imports can tell nulls from empty strings.
+
+- [#12236](https://github.com/Effect-TS/effect/pull/12236) [`804be99`](https://github.com/Effect-TS/effect/commit/804be99be7778c65dd4c6fa4f75c832d9f047c02) - Add `Csv.decodeWithPosition`, which emits each row with a byte position that decoding can resume from.
+
+- [#12299](https://github.com/Effect-TS/effect/pull/12299) [`0f379e9`](https://github.com/Effect-TS/effect/commit/0f379e93448c3d9fee0ce4ca8af01c928976576a) - Add `UiHttpApi.InfiniteService` and `UiRpc.InfiniteService`, which define an infinite query from an `HttpApi` endpoint or an RPC.
+
+- [#12281](https://github.com/Effect-TS/effect/pull/12281) [`7169769`](https://github.com/Effect-TS/effect/commit/7169769d976324b517ece436722c94a058363c35) - Fix a modal `Dialog` focusing its popup instead of its first field when it opens as another modal `Dialog` closes, and return focus to the first dialog's trigger when it closes. A dialog with an `initialFocus` element opened from a `Menu`, `Select` or `Combobox` popup now returns focus to its trigger too.
+
+- [#12309](https://github.com/Effect-TS/effect/pull/12309) [`dae5977`](https://github.com/Effect-TS/effect/commit/dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac) - Add `disableSwipeDismissal` to `Drawer`, which keeps it open on a swipe. `Drawer` also resists a swipe past its tallest snap point when that is shorter than the popup, and when it opens `"up"`.
+
+- [#12308](https://github.com/Effect-TS/effect/pull/12308) [`a4d93d9`](https://github.com/Effect-TS/effect/commit/a4d93d9a6394080011796a8441c6af0e595f1538) - Fix `Drawer` jumping or closing without its exit transition when a Command such as `HtmlCommand.measure` or `HtmlCommand.focus` reads layout as a swipe is released.
+
+- [#12307](https://github.com/Effect-TS/effect/pull/12307) [`4fc7693`](https://github.com/Effect-TS/effect/commit/4fc7693925d9874286f4fb0f02800717954a5f44) - Fix headless components rendering after the children they draw, which made a `Combobox` passed through `p.child` lose typed characters.
+
+- [#12296](https://github.com/Effect-TS/effect/pull/12296) [`d32eeb0`](https://github.com/Effect-TS/effect/commit/d32eeb03a3d5a5f5180061db38c034b2de010c9f) - Add a `parseFrontmatter` option to `MarkdownParser` and `MarkdownVite`, so Markdown frontmatter can be read as YAML with `Yaml.parse`.
+
+- [#12232](https://github.com/Effect-TS/effect/pull/12232) [`b9675ed`](https://github.com/Effect-TS/effect/commit/b9675edf024b2255371cf67b95b53a3351927b29) - Fix cluster message cleanup and stream acknowledgements deadlocking with message polling on SQL Server.
+
+- [#12245](https://github.com/Effect-TS/effect/pull/12245) [`45d1d5c`](https://github.com/Effect-TS/effect/commit/45d1d5cd6891f4f03db92b9946854c21c9e85a5b) - Fix `MessageRetention` cleanup and shard resets leaving prepared statements behind on MySQL until the server reaches `max_prepared_stmt_count`.
+
+- [#12301](https://github.com/Effect-TS/effect/pull/12301) [`725c6eb`](https://github.com/Effect-TS/effect/commit/725c6eb691a971466c6154a58ac049b75a616f9a) - Add `Query.clearSuccess` to remove a query's last Success from the cache and `QueryPersistence`.
+
+- [#11314](https://github.com/Effect-TS/effect/pull/11314) [`2fc4a30`](https://github.com/Effect-TS/effect/commit/2fc4a303887cdc138d9c1603e65d7cb40d870fe0) - Fix `SchemaBinary` encoding for overlapping union members and inherited properties. Property lookup now follows the schema's rules, including requiring own properties for names in `Object.prototype`.
+
+- [#12306](https://github.com/Effect-TS/effect/pull/12306) [`bd6da3d`](https://github.com/Effect-TS/effect/commit/bd6da3db61cda3b17b30b2e63e356c7f4459a73b) - Fix `Sortable`, `SortableList` and `SortableGroup` drags near an edge scrolling in a direction with no other place to drop, such as vertically for a one-line horizontal list.
+
+- [#12274](https://github.com/Effect-TS/effect/pull/12274) [`08a496e`](https://github.com/Effect-TS/effect/commit/08a496e7e2182c0206712bce8bb843ab256204ea) - Fix `Stream.throttle` and `Stream.throttleEffect` with the `"enforce"` strategy dropping chunks when `duration` is zero or `units` is infinite.
+
+- [#12273](https://github.com/Effect-TS/effect/pull/12273) [`b3e45cc`](https://github.com/Effect-TS/effect/commit/b3e45cca8e91106a4cc7d41a858136e0a9fa49ea) - Fix `Stream.timeout` and `Stream.timeoutOrElse` exposing an internal defect when interrupted while the timed out source is closing.
+
+- [#12237](https://github.com/Effect-TS/effect/pull/12237) [`19cb68e`](https://github.com/Effect-TS/effect/commit/19cb68e11475a0e413dc137f64a1817ac86ccfc0) - Fix `Stream.transduce` dropping leftovers that a sink returns after the upstream has ended.
+
+- [#12278](https://github.com/Effect-TS/effect/pull/12278) [`8dd9bfe`](https://github.com/Effect-TS/effect/commit/8dd9bfe0534543f52f920294a3532063b9bf64ff) - Fix `VirtualList` jumping to its end when rows above the visible ones shrink while scrolled up near the end.
+
+- [#12279](https://github.com/Effect-TS/effect/pull/12279) [`2350ca7`](https://github.com/Effect-TS/effect/commit/2350ca7cd0d187430a7f607e930ba910290a5cf4) - Fix `VirtualList` with `followEnd` losing its end when content shrinks and then regrows before the list responds.
+
+- [#12305](https://github.com/Effect-TS/effect/pull/12305) [`67d434e`](https://github.com/Effect-TS/effect/commit/67d434ea530d3b58d39d7c417729cd193fee051c) - Fix a workflow under `Workflow.SuspendOnFailure` re-running a failed activity inside `DurableDeferred.into` on an automatic wake instead of staying suspended until `resume`.
+
 ## 4.2.2
 
 ### Thanks to these issue reporters
