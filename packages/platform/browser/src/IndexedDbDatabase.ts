@@ -491,7 +491,11 @@ const layer = <DatabaseName extends string>(
           fiber = runForkWith(effect)
           fiber.addObserver((exit) => {
             if (exit._tag === "Failure") {
-              transaction.abort()
+              try {
+                transaction.abort()
+              } catch {
+                // The transaction has already finished, so there is nothing to abort.
+              }
               resume(exit)
             }
           })
