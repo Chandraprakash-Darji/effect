@@ -583,13 +583,14 @@ function makeEffect<A, E>(
     ),
     effect,
     function(exit) {
+      // Read the live value rather than `previous`: while the effect was
+      // running, the atom may have exposed `initialValue` or a `setSelf`
+      // success, and a failure should retain the latest success shown.
+      const result = AsyncResult.fromExitWithPrevious(exit, ctx.self<AsyncResult.AsyncResult<A, E>>())
       if (isAsync) {
-        // Read the live value rather than `previous`: while the effect was
-        // running, the atom may have exposed `initialValue` or a `setSelf`
-        // success, and a failure should retain the latest success shown.
-        ctx.setSelf(AsyncResult.fromExitWithPrevious(exit, ctx.self()))
+        ctx.setSelf(result)
       } else {
-        syncResult = AsyncResult.fromExitWithPrevious(exit, previous)
+        syncResult = result
       }
     },
     uninterruptible
@@ -599,6 +600,7 @@ function makeEffect<A, E>(
     ctx.addFinalizer(cancel)
   }
   if (syncResult !== undefined) {
+    Registry.preferReturnedValue(ctx)
     return syncResult
   } else if (previous._tag === "Some") {
     return AsyncResult.waitingFrom(previous)

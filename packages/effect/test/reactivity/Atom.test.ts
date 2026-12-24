@@ -668,6 +668,47 @@ describe("Atom", { concurrent: false }, () => {
       }
     }))
 
+  it("a synchronous effect replaces a value it set with setSelf", () => {
+    const partial = AsyncResult.success(0, { waiting: true })
+    const atom = Atom.make((get) => Effect.sync(() => get.setSelf(partial)).pipe(Effect.as(9)))
+    const fn = Atom.fn((_: void, get) => Effect.sync(() => get.setSelf(partial)).pipe(Effect.as(9)))
+    const failing = Atom.make((get) =>
+      Effect.sync(() => get.setSelf(partial)).pipe(Effect.andThen(Effect.fail("boom")), Effect.as(9))
+    )
+    let runs = 0
+    // the value set during the rebuild equals the one it replaces
+    const rebuilt = Atom.make((get) =>
+      Effect.sync(() => {
+        if (runs++ > 0) get.setSelf(Option.getOrThrow(get.self()))
+        return runs
+      })
+    )
+    const r = AtomRegistry.make({ initialValues: [[atom, AsyncResult.success(5)]] })
+    const assertSuccess = (result: AsyncResult.AsyncResult<number>, expected: number) => {
+      assert(AsyncResult.isSuccess(result))
+      assert.strictEqual(result.value, expected)
+      assert.isFalse(result.waiting)
+    }
+
+    r.mount(atom)
+    assertSuccess(r.get(atom), 9)
+    Atom.batch(() => r.refresh(atom))
+    assertSuccess(r.get(atom), 9)
+
+    r.mount(fn)
+    r.set(fn, undefined)
+    assertSuccess(r.get(fn), 9)
+
+    r.mount(rebuilt)
+    r.refresh(rebuilt)
+    assertSuccess(r.get(rebuilt), 2)
+
+    const failure = r.get(failing)
+    assert(AsyncResult.isFailure(failure))
+    assert.deepStrictEqual(AsyncResult.value(failure), Option.some(0))
+    r.dispose()
+  })
+
   it("effect synchronous failure does not retain an unexposed initial value", () => {
     const count = Atom.make(Effect.fail("boom"), { initialValue: 0 })
     const r = AtomRegistry.make()

@@ -1089,6 +1089,20 @@ export const consumeSkipInitialRun = (ctx: Atom.AtomContext): boolean => {
     (keptParents === undefined || keptParents.every(([parent, lifetime]) => parent.lifetime === lifetime))
 }
 
+/**
+ * Makes the value that the running build returns replace one that `setSelf` set
+ * during the build, which otherwise wins.
+ *
+ * @internal
+ */
+export const preferReturnedValue = (ctx: Atom.AtomContext): void => {
+  const lifetime = ctx as Lifetime<any>
+  const node = lifetime.node
+  if (node.lifetime !== lifetime || node.state !== NodeState.valid) return
+  node.preserveInitialValueOnBuild = false
+  node.state = NodeState.stale
+}
+
 interface Lifetime<A> extends Atom.AtomContext {
   isFn: boolean
   readonly node: NodeImpl<A>
