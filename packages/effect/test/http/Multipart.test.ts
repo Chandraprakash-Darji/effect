@@ -559,6 +559,40 @@ describe("Multipart", () => {
       deepStrictEqual(writes, [first.path, second.path])
     }))
 
+  it.each([251, 252, 254, 508])("parses a body with a boundary of %i characters without Buffer", (length) => {
+    const boundary = "b".repeat(length)
+    const fields: Array<string> = []
+    const errors: Array<unknown> = []
+    // The parser searches with Buffer unless it runs on Bun or Deno.
+    const isNode = !("Bun" in globalThis) && !("Deno" in globalThis)
+    if (isNode) Object.assign(globalThis, { Deno: {} })
+    let parser: MultipartParser.Parser
+    try {
+      parser = MultipartParser.make({
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+        onField(_info, value) {
+          fields.push(new TextDecoder().decode(value))
+        },
+        onFile: () => () => {},
+        onError(error) {
+          errors.push(error)
+        },
+        onDone() {}
+      })
+    } finally {
+      if (isNode) Reflect.deleteProperty(globalThis, "Deno")
+    }
+    parser.write(new TextEncoder().encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="a"\r\n\r\n${
+        "value\r\n".repeat(200)
+      }\r\n--${boundary}--\r\n`
+    ))
+    parser.end()
+
+    deepStrictEqual(errors, [])
+    deepStrictEqual(fields, ["value\r\n".repeat(200)])
+  })
+
   it.effect("persists dot and long multi-byte file names inside the temporary directory", () =>
     Effect.gen(function*() {
       const names = [".", "..", "文".repeat(90) + ".pdf"]

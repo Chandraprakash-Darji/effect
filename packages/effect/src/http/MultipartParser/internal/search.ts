@@ -59,7 +59,7 @@ export function make(
       }
     }
 
-    const skipTable = new Uint8Array(256).fill(state.needle.length)
+    const skipTable = new Uint32Array(256).fill(state.needle.length)
     for (let i = 0, lastIndex = state.needle.length - 1; i < lastIndex; ++i) {
       skipTable[state.needle[i]] = lastIndex - i
     }
