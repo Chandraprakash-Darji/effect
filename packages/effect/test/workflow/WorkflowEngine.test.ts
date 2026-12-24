@@ -13,6 +13,7 @@ import {
   Random,
   Ref,
   Schedule,
+  Scheduler,
   Schema,
   Scope
 } from "effect"
@@ -781,6 +782,39 @@ describe("WorkflowEngine", () => {
       }),
     5_000
   )
+
+  for (const interrupted of [false, true]) {
+    it.effect(
+      `layerMemory execute joins an execution whose ${
+        interrupted ? "interrupted " : ""
+      }first caller has not started it`,
+      () => {
+        let runs = 0
+        const workflow = Workflow.make("ConcurrentExecute", {
+          payload: {},
+          success: Schema.Number,
+          idempotencyKey: () => "one"
+        })
+        const layer = workflow.toLayer(() => Effect.sync(() => ++runs)).pipe(
+          Layer.provideMerge(WorkflowEngine.layerMemory)
+        )
+        return Effect.gen(function*() {
+          const engine = yield* WorkflowEngine.WorkflowEngine
+          const execute = engine.execute(workflow, { executionId: "one", payload: {} })
+          // the budget makes the first caller yield between adding the execution
+          // and starting its run
+          const first = yield* execute.pipe(
+            Effect.provideService(Scheduler.MaxOpsBeforeYield, 13),
+            Effect.forkChild({ startImmediately: true })
+          )
+          if (interrupted) yield* Fiber.interrupt(first)
+          assert.strictEqual(yield* execute, 1)
+          if (!interrupted) assert.strictEqual(yield* Fiber.join(first), 1)
+          assert.strictEqual(runs, 1)
+        }).pipe(Effect.provide(layer))
+      }
+    )
+  }
 
   it.effect("discard returns the deterministic execution ID", () =>
     Effect.gen(function*() {

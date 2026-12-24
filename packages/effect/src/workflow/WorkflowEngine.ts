@@ -811,6 +811,12 @@ export const layerMemory: Layer.Layer<WorkflowEngine> = Layer.effect(WorkflowEng
         return
       }
 
+      yield* startRun(state)
+    }, runSetup.withPermits(1))
+
+    // Call with the `runSetup` permit. Uninterruptible, so a started run is always
+    // installed as `state.fiber`.
+    const startRun = Effect.fnUntraced(function*(state: ExecutionState): Effect.fn.Return<void> {
       const entry = workflows.get(state.instance.workflow._tag)!
       // A run that ended without suspending (e.g. a defect) closed the
       // execution scope. Forking from it would close the new run's scope
@@ -876,7 +882,7 @@ export const layerMemory: Layer.Layer<WorkflowEngine> = Layer.effect(WorkflowEng
         }),
         Effect.forkIn(entry.scope)
       )
-    }, runSetup.withPermits(1))
+    }, Effect.uninterruptible)
 
     const deferredResults = new Map<string, Exit.Exit<any, any>>()
 
@@ -912,9 +918,14 @@ export const layerMemory: Layer.Layer<WorkflowEngine> = Layer.effect(WorkflowEng
             parents: new Set(parentId === undefined ? [] : [parentId])
           }
           executions.set(options.executionId, state)
-          yield* resume(options.executionId, "explicit")
         } else if (parentId !== undefined) {
           state.parents.add(parentId)
+        }
+        // The caller that added the execution may not have started its run yet, or
+        // may have been interrupted before it could.
+        if (!state.fiber) {
+          const added = state
+          yield* runSetup.withPermit(Effect.suspend(() => added.fiber ? Effect.void : startRun(added)))
         }
         if (options.discard) return
         // Capture together so a wake that swaps in a replay cannot desync them.
