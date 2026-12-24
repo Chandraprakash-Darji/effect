@@ -51,6 +51,28 @@ it.layer(
 
 it.layer(
   PersistedQueue.layer.pipe(Layer.provideMerge(PersistedQueue.layerStoreMemory))
+)("PersistedQueue.retrySchedule defect", (it) => {
+  it.effect("retries with the default schedule when the retry schedule dies", () =>
+    Effect.gen(function*() {
+      const queue = yield* PersistedQueue.make({
+        name: "retry-schedule-defect",
+        schema: Item,
+        retrySchedule: Schedule.modifyDelay(Schedule.spaced(10), () => Effect.die("bad schedule"))
+      })
+      yield* queue.offer({ n: 1n })
+      assert.strictEqual(yield* queue.take(() => Effect.fail("boom")).pipe(Effect.flip), "boom")
+
+      const fiber = yield* queue.take((_val, { attempts }) => Effect.succeed(attempts)).pipe(Effect.forkScoped)
+      yield* TestClock.adjust(500)
+      assert.isUndefined(fiber.pollUnsafe())
+      yield* TestClock.adjust(500)
+      assert.isDefined(fiber.pollUnsafe(), "the element was not released")
+      assert.strictEqual(yield* Fiber.join(fiber), 2)
+    }))
+})
+
+it.layer(
+  PersistedQueue.layer.pipe(Layer.provideMerge(PersistedQueue.layerStoreMemory))
 )("PersistedQueue.layerCleanup", (it) => {
   it.effect("prunes completed elements on the configured interval", () =>
     Effect.gen(function*() {
