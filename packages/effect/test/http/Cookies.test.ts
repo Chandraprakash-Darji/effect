@@ -23,6 +23,13 @@ describe("Cookies", () => {
       )
     })
 
+    it("rejects values with an unpaired surrogate", () => {
+      const result = Cookies.makeCookie("session", "\ud800")
+      assert(Result.isFailure(result))
+      assert.strictEqual(result.failure.reason._tag, "InvalidCookieValue")
+      assert.instanceOf(result.failure.reason.cause, URIError)
+    })
+
     it("accepts RFC 6265 token names and legitimate domains and paths", () => {
       for (const domain of ["sub.example.com", ".sub.example.com"]) {
         const cookie = Result.getOrThrow(
