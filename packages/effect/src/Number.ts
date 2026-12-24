@@ -784,6 +784,16 @@ export const parse = (s: string): Option.Option<number> => {
   return Number.isNaN(n) ? Option.none() : Option.some(n)
 }
 
+// Dividing by a positive power of ten keeps the power exact, up to 10 ** 22. Beyond that, shift the decimal exponent.
+const timesPow10 = (n: number, exponent: number): number => {
+  if (n === 0 || !Number.isFinite(n)) return n
+  if (Math.abs(exponent) > 22 && Number.isInteger(exponent)) {
+    const [digits, e = "0"] = String(n).split("e")
+    return Number(`${digits}e${Number(e) + exponent}`)
+  }
+  return exponent < 0 ? n / Math.pow(10, -exponent) : n * Math.pow(10, exponent)
+}
+
 /**
  * Returns the number rounded with the given precision.
  *
@@ -808,11 +818,13 @@ export const round: {
   (precision: number): (self: number) => number
   (self: number, precision: number): number
 } = dual(2, (self: number, precision: number): number => {
-  if (precision > 0 && Number.isInteger(precision) && Number.isInteger(self)) {
+  const scaled = timesPow10(self, precision)
+  // From 2 ** 53 neighbouring doubles are at least one rounding step apart, so `self` is already the nearest one.
+  // From 2 ** 51 scaling a rounded number can give a tie, which would round up to the next step.
+  if (Math.abs(scaled) >= 2 ** 53 || timesPow10(Math.floor(scaled), -precision) === self) {
     return self
   }
-  const factor = Math.pow(10, precision)
-  return Math.round(self * factor) / factor
+  return timesPow10(Math.round(scaled), -precision)
 })
 
 /**

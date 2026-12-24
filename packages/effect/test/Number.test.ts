@@ -492,6 +492,23 @@ describe("round", () => {
     assert.strictEqual(N.round(9007199254740990, 2), 9007199254740990)
     assert.strictEqual(N.round(1e308, 2), 1e308)
   })
+
+  it("returns rounded numbers unchanged when scaling them is inexact", () => {
+    assert.strictEqual(N.round(2.5, 308), 2.5)
+    assert.strictEqual(N.round(87518027.875, 12), 87518027.875)
+    assert.strictEqual(N.round(42494729649650.84, 2), 42494729649650.84)
+    assert.strictEqual(N.round(1.1e-22, 23), 1.1e-22)
+    assert.strictEqual(N.round(4.666930120242582e-10, 25), 4.666930120242582e-10)
+    assert.strictEqual(N.round(100000, -5), 100000)
+  })
+
+  it("rounds to zero when the precision exceeds the magnitude", () => {
+    assert.strictEqual(N.round(123, -400), 0)
+  })
+
+  it("keeps rounding the binary value of decimal halves", () => {
+    assert.strictEqual(N.round(1.005, 2), 1)
+  })
 })
 
 describe("ReducerSum", () => {
