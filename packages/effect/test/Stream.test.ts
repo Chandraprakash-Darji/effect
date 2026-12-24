@@ -18,6 +18,7 @@ import {
   Logger,
   type LogLevel,
   Option,
+  PubSub,
   Pull,
   Queue,
   Ref,
@@ -6499,6 +6500,70 @@ describe("Stream", () => {
         )
         deepStrictEqual(result1, result2)
       })))
+  })
+
+  describe("stops when its PubSub is closed", () => {
+    const run = Effect.fnUntraced(function*(
+      start: (stream: Stream.Stream<number>) => Effect.Effect<Effect.Effect<unknown>, never, Scope.Scope>
+    ) {
+      const state = { pulled: 0, finalized: false }
+      const close = yield* Stream.fromEffectRepeat(
+        Effect.map(Effect.sleep("10 millis"), () => ++state.pulled)
+      ).pipe(
+        Stream.ensuring(Effect.sync(() => {
+          state.finalized = true
+        })),
+        start
+      )
+      yield* TestClock.adjust("15 millis")
+      yield* close
+      yield* TestClock.adjust("1 second")
+      // The pull in progress still completes.
+      deepStrictEqual(state, { pulled: 2, finalized: true })
+    })
+
+    const closers = {
+      end: (pubsub: PubSub.PubSub<any>) => PubSub.end(pubsub, undefined),
+      shutdown: (pubsub: PubSub.PubSub<any>) => PubSub.shutdown(pubsub)
+    }
+    for (const [name, close] of Object.entries(closers)) {
+      it.effect(`runIntoPubSub - ${name}`, () =>
+        Effect.gen(function*() {
+          const pubsub = yield* PubSub.unbounded<number>()
+          let fiber: Fiber.Fiber<void> | undefined
+          yield* run((stream) =>
+            Effect.map(Effect.forkChild(Stream.runIntoPubSub(stream, pubsub)), (fiber_) => {
+              fiber = fiber_
+              return close(pubsub)
+            })
+          )
+          deepStrictEqual(fiber!.pollUnsafe(), Exit.void)
+        }))
+
+      it.effect(`Channel.runIntoPubSub - ${name}`, () =>
+        Effect.gen(function*() {
+          const pubsub = yield* PubSub.unbounded<number>()
+          let fiber: Fiber.Fiber<void> | undefined
+          yield* run((stream) =>
+            Stream.toChannel(stream).pipe(
+              Channel.flattenArray,
+              Channel.runIntoPubSub(pubsub),
+              Effect.forkChild,
+              Effect.map((fiber_) => {
+                fiber = fiber_
+                return close(pubsub)
+              })
+            )
+          )
+          deepStrictEqual(fiber!.pollUnsafe(), Exit.void)
+        }))
+
+      it.effect(`toPubSub - ${name}`, () =>
+        run((stream) => Effect.map(Stream.toPubSub(stream, { capacity: "unbounded" }), close)))
+
+      it.effect(`toPubSubTake - ${name}`, () =>
+        run((stream) => Effect.map(Stream.toPubSubTake(stream, { capacity: "unbounded" }), close)))
+    }
   })
 
   describe("broadcast", () => {

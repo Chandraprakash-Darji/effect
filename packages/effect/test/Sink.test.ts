@@ -7,7 +7,22 @@ import {
   deepStrictEqual,
   strictEqual
 } from "@effect/vitest/utils"
-import { Array, Cause, Deferred, Duration, Effect, Fiber, Option, Ref, Result, Sink, Stream } from "effect"
+import {
+  Array,
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  PubSub,
+  Queue,
+  Ref,
+  Result,
+  Sink,
+  Stream
+} from "effect"
 import { constTrue, pipe } from "effect/Function"
 import { TestClock } from "effect/testing"
 
@@ -138,6 +153,55 @@ describe("Sink", () => {
         strictEqual(cancels, 1)
         strictEqual(readable.locked, false)
         strictEqual(writable.locked, false)
+      }))
+
+    const closedTargets = {
+      "fromQueue - ended queue": Effect.map(
+        Queue.unbounded<number, Cause.Done>(),
+        (queue) => [Sink.fromQueue(queue), Queue.end(queue)] as const
+      ),
+      "fromQueue - shut down queue": Effect.map(
+        Queue.unbounded<number, Cause.Done>(),
+        (queue) => [Sink.fromQueue(queue), Queue.shutdown(queue)] as const
+      ),
+      "fromPubSub - ended pub/sub": Effect.map(
+        PubSub.unbounded<number>(),
+        (pubsub) => [Sink.fromPubSub(pubsub), PubSub.end(pubsub, 0)] as const
+      ),
+      "fromPubSub - shut down pub/sub": Effect.map(
+        PubSub.unbounded<number>(),
+        (pubsub) => [Sink.fromPubSub(pubsub), PubSub.shutdown(pubsub)] as const
+      )
+    }
+    for (const [name, make] of Object.entries(closedTargets)) {
+      it.effect(`${name} stops the sink`, () =>
+        Effect.gen(function*() {
+          let pulled = 0
+          const [sink, close] = yield* make
+          const fiber = yield* Stream.fromEffectRepeat(Effect.map(Effect.sleep("10 millis"), () => ++pulled)).pipe(
+            Stream.run(sink),
+            Effect.forkChild
+          )
+          yield* TestClock.adjust("15 millis")
+          yield* close
+          yield* TestClock.adjust("1 second")
+          // The pull in progress still completes.
+          strictEqual(pulled, 2)
+          deepStrictEqual(fiber.pollUnsafe(), Exit.void)
+        }))
+    }
+
+    it.effect("fromQueue - a full dropping queue does not stop the sink", () =>
+      Effect.gen(function*() {
+        let pulled = 0
+        const queue = yield* Queue.dropping<number, Cause.Done>(1)
+        yield* Stream.range(1, 3).pipe(
+          Stream.rechunk(1),
+          Stream.tap(() => Effect.sync(() => pulled++)),
+          Stream.run(Sink.fromQueue(queue))
+        )
+        strictEqual(pulled, 3)
+        deepStrictEqual(yield* Queue.collect(queue), [1])
       }))
   })
 

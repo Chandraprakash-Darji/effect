@@ -522,7 +522,8 @@ export const fromEffect = <A, E, R>(
  * **Details**
  *
  * When the upstream stream ends, the sink ends the queue and completes with
- * `void`.
+ * `void`. If something else ends or shuts down the queue first, the sink
+ * completes with `void` after the pull in progress.
  *
  * @stability stable
  * @category constructors
@@ -534,6 +535,8 @@ export const fromQueue = <A>(
   fromTransform((upstream) =>
     upstream.pipe(
       Effect.flatMap((arr) => Queue.offerAll(queue, arr)),
+      // An open "dropping" queue can reject elements too, so check the state.
+      Effect.flatMap(() => queue.state._tag === "Open" ? Effect.void : Cause.done()),
       Effect.forever({ disableYield: true }),
       Pull.catchDone((_) => {
         Queue.endUnsafe(queue)
@@ -547,7 +550,9 @@ export const fromQueue = <A>(
  *
  * **Details**
  *
- * The sink completes with `void` when the upstream stream ends.
+ * The sink completes with `void` when the upstream stream ends. If something
+ * else ends or shuts down the `PubSub` first, the sink completes with `void`
+ * after the pull in progress.
  *
  * @stability stable
  * @category constructors
@@ -555,7 +560,8 @@ export const fromQueue = <A>(
  */
 export const fromPubSub = <A>(
   pubsub: PubSub.PubSub<A>
-): Sink<void, A> => forEachArray((arr) => PubSub.publishAll(pubsub, arr))
+): Sink<void, A> =>
+  forEachWhileArray((arr) => Effect.map(PubSub.publishAll(pubsub, arr), () => Channel.isPubSubOpen(pubsub)))
 
 /**
  * A sink that immediately ends with the specified value.

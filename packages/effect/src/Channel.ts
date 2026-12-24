@@ -9124,6 +9124,12 @@ export const toPubSub: {
   })
 )
 
+// Nobody can receive what is published to a closed `PubSub`. The result of
+// `PubSub.publish` can't tell, because an open "dropping" one also returns `false`.
+/** @internal */
+export const isPubSubOpen = <A>(pubsub: PubSub.PubSub<A>): boolean =>
+  !pubsub.shutdownFlag.current && Option.isNone(pubsub.ended.current)
+
 /**
  * Runs a channel and publishes each output element to a `PubSub`.
  *
@@ -9131,6 +9137,8 @@ export const toPubSub: {
  *
  * The channel's output values are published as individual PubSub messages. Use
  * `options.shutdownOnEnd` to shut down the PubSub when channel execution ends.
+ * If something else ends or shuts down the PubSub first, the channel stops after
+ * the pull in progress.
  *
  * @stability stable
  * @category destructors
@@ -9161,7 +9169,7 @@ export const runIntoPubSub: {
       readonly shutdownOnEnd?: boolean | undefined
     } | undefined
   ) =>
-    runForEach(self, (value) => PubSub.publish(pubsub, value)).pipe(
+    runForEachWhile(self, (value) => Effect.map(PubSub.publish(pubsub, value), () => isPubSubOpen(pubsub))).pipe(
       options?.shutdownOnEnd === true ? Effect.ensuring(PubSub.shutdown(pubsub)) : identity_
     )
 )
@@ -9260,7 +9268,8 @@ export const toPubSubArray: {
  *
  * Each element inside emitted non-empty arrays is published as an individual
  * PubSub message. Use `options.shutdownOnEnd` to shut down the PubSub when
- * channel execution ends.
+ * channel execution ends. If something else ends or shuts down the PubSub first,
+ * the channel stops after the pull in progress.
  *
  * @stability stable
  * @category destructors
@@ -9274,14 +9283,14 @@ export const runIntoPubSubArray: {
     } | undefined
   ): <OutErr, OutDone, Env>(
     self: Channel<Arr.NonEmptyReadonlyArray<OutElem>, OutErr, OutDone, unknown, unknown, unknown, Env>
-  ) => Effect.Effect<OutDone, OutErr, Env>
+  ) => Effect.Effect<void, OutErr, Env>
   <OutElem, OutErr, OutDone, Env>(
     self: Channel<Arr.NonEmptyReadonlyArray<OutElem>, OutErr, OutDone, unknown, unknown, unknown, Env>,
     pubsub: PubSub.PubSub<OutElem>,
     options?: {
       readonly shutdownOnEnd?: boolean | undefined
     } | undefined
-  ): Effect.Effect<OutDone, OutErr, Env>
+  ): Effect.Effect<void, OutErr, Env>
 } = dual(
   (args) => isChannel(args[0]),
   <OutElem, OutErr, OutDone, Env>(
@@ -9291,7 +9300,7 @@ export const runIntoPubSubArray: {
       readonly shutdownOnEnd?: boolean | undefined
     } | undefined
   ) =>
-    runForEach(self, (value) => PubSub.publishAll(pubsub, value)).pipe(
+    runForEachWhile(self, (value) => Effect.map(PubSub.publishAll(pubsub, value), () => isPubSubOpen(pubsub))).pipe(
       options?.shutdownOnEnd === true ? Effect.ensuring(PubSub.shutdown(pubsub)) : identity_
     )
 )
@@ -9356,7 +9365,11 @@ export const toPubSubTake: {
     }
   ) {
     const pubsub = yield* makePubSub<Take.Take<OutElem, OutErr, OutDone>>(options)
-    yield* runForEach(self, (value) => PubSub.publish(pubsub, value)).pipe(
+    yield* runForEach(
+      self,
+      (value) =>
+        Effect.flatMap(PubSub.publish(pubsub, value), () => isPubSubOpen(pubsub) ? Effect.void : Effect.interrupt)
+    ).pipe(
       Effect.onExit((exit) => PubSub.end(pubsub, exit)),
       Effect.forkScoped
     )
