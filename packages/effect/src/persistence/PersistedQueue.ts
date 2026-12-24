@@ -206,6 +206,9 @@ export class PersistedQueueFactory extends Context.Service<
  * `Schedule.upTo({ duration })` caps the summed delays rather than real time
  * since the original failure.
  *
+ * After an infinite delay the element stays in the store as pending, but is not
+ * delivered again.
+ *
  * @stability unstable
  * @category accessors
  * @since 4.0.0
@@ -225,6 +228,10 @@ const defaultRetrySchedule = Schedule.min([
   Schedule.exponential("1 second"),
   Schedule.spaced("5 minutes")
 ])
+
+// Databases reject an infinite deadline, and SQL Server can add at most 2^31 - 1
+// seconds (68 years) to a date.
+const maxRetryDelay = Duration.days(50 * 365)
 
 // The persisted attempt count is the schedule state: consecutive retries of an
 // element can run in different processes, so a fresh schedule step is replayed
@@ -246,7 +253,7 @@ const retryDelay = Effect.fnUntraced(function*(
     delay = result[1]
     now += Duration.toMillis(delay)
   }
-  return delay
+  return Duration.min(delay, maxRetryDelay)
 })
 
 /**
@@ -521,7 +528,8 @@ const deadLetterFromCause = (cause: Cause.Cause<unknown>): DeadLetter | undefine
  * the finalizer can complete or retry them based on the processing exit.
  *
  * An offered `delay` is always finite and positive, and the element must not
- * be taken before it elapses. It is `undefined` for immediate elements.
+ * be taken before it elapses. It is `undefined` for immediate elements. The
+ * delays returned by `retryDelay` are always finite.
  *
  * An offer whose id is already stored is ignored, unless `deduplicate` is
  * `"untilExecuted"` and that element has completed or failed its final
