@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
   Cause,
+  Clock,
   Data,
   Deferred,
   Effect,
@@ -12,6 +13,7 @@ import {
   RcMap,
   Ref,
   References,
+  Scheduler,
   Scope
 } from "effect"
 import { TestClock } from "effect/testing"
@@ -465,6 +467,69 @@ describe("RcMap", () => {
       yield* RcMap.invalidate(map, "baz")
       assert.deepStrictEqual(acquired, ["foo", "bar", "baz"])
       assert.deepStrictEqual(released, ["foo", "bar", "baz"])
+    }))
+
+  it.effect("releases a resource returned while its previous idle timer is stopping", () =>
+    Effect.gen(function*() {
+      const released: Array<string> = []
+      const settle = Effect.repeat(Effect.yieldNow, { times: 60 })
+      const testClock = yield* Clock.Clock
+      let onRead = () => {}
+      const clock: Clock.Clock = Object.assign(Object.create(testClock), {
+        currentTimeMillisUnsafe() {
+          onRead()
+          return testClock.currentTimeMillisUnsafe()
+        }
+      })
+      const map = yield* RcMap.make({
+        lookup: (key: string) =>
+          Effect.acquireRelease(Effect.succeed(key), () => Effect.sync(() => released.push(key))),
+        idleTimeToLive: 1000
+      }).pipe(
+        Effect.provideService(Clock.Clock, clock),
+        // The timer yields after every operation.
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, 1)
+      )
+
+      yield* Effect.scoped(RcMap.get(map, "foo"))
+      yield* settle
+      const scope = yield* Scope.make()
+      yield* RcMap.get(map, "foo").pipe(Scope.provide(scope))
+      // The timer reads the clock in the step in which it stops. Return the
+      // resource right after that step.
+      onRead = () => {
+        onRead = () => {}
+        queueMicrotask(() => Effect.runFork(Scope.close(scope, Exit.void)))
+      }
+      yield* TestClock.adjust(1000)
+      yield* settle
+      assert.deepStrictEqual(released, [])
+
+      yield* TestClock.adjust(1000)
+      yield* settle
+      assert.deepStrictEqual(released, ["foo"])
+    }))
+
+  it.effect("starts a new idle timer after the previous one died", () =>
+    Effect.gen(function*() {
+      const released: Array<string> = []
+      const testClock = yield* Clock.Clock
+      let sleeps = 0
+      const clock: Clock.Clock = Object.assign(Object.create(testClock), {
+        sleep: (duration: Parameters<Clock.Clock["sleep"]>[0]) =>
+          sleeps++ === 0 ? Effect.andThen(Effect.yieldNow, Effect.die("sleep failed")) : testClock.sleep(duration)
+      })
+      const map = yield* RcMap.make({
+        lookup: (key: string) =>
+          Effect.acquireRelease(Effect.succeed(key), () => Effect.sync(() => released.push(key))),
+        idleTimeToLive: 1000
+      }).pipe(Effect.provideService(Clock.Clock, clock))
+
+      yield* Effect.scoped(RcMap.get(map, "foo"))
+      yield* Effect.repeat(Effect.yieldNow, { times: 10 })
+      yield* Effect.scoped(RcMap.get(map, "foo"))
+      yield* TestClock.adjust(1000)
+      assert.deepStrictEqual(released, ["foo"])
     }))
 
   it.effect("measures idle time on the map's clock", () =>
