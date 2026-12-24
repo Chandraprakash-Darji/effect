@@ -63,7 +63,7 @@ export interface Random {
  *   return [float, integer, inRange] as const
  * })
  *
- * await Effect.runPromise(program.pipe(Random.withSeed("example"))) // => [0.1633802591287037, 3434461687501127, 1]
+ * await Effect.runPromise(program.pipe(Random.withSeed("example"))) // => [0.1633802591287037, 3434461687501128, 1]
  * ```
  *
  * @stability stable
@@ -132,7 +132,7 @@ export const nextBoolean: Effect.Effect<boolean> = randomWith((r) => r.nextDoubl
  * ```ts import.meta.vitest
  * import { Effect, Random } from "effect"
  *
- * await Effect.runPromise(Random.nextInt.pipe(Random.withSeed("example"))) // => -6064002158214091
+ * await Effect.runPromise(Random.nextInt.pipe(Random.withSeed("example"))) // => -6064002158214090
  * ```
  *
  * @stability stable
@@ -535,16 +535,21 @@ function ISAAC_CSPRNG(userSeed?: string | number) {
   }
 
   function nextIntUnsafe(): number {
-    return Math.floor(nextDoubleUnsafe() * (Number.MAX_SAFE_INTEGER - Number.MIN_SAFE_INTEGER + 1)) +
-      Number.MIN_SAFE_INTEGER
+    const int1 = nextInt32()
+    // The double leaves the sign bit of `int1` unused, so the low bit needs no extra draw.
+    return random.toSafeInteger(toDouble(int1, nextInt32()), int1 >>> 31) ?? nextIntUnsafe()
+  }
+
+  function nextDoubleUnsafe(): number {
+    return toDouble(nextInt32(), nextInt32())
   }
 
   /**
    * Returns a 53-bit fraction in the range [0, 1).
    */
-  function nextDoubleUnsafe(): number {
-    const hi = (nextInt32() >>> 0) & 0x1FFFFF // take top 21 bits
-    const lo = nextInt32() >>> 0 // full 32 bits
+  function toDouble(int1: number, int2: number): number {
+    const hi = int1 & 0x1FFFFF // low 21 bits
+    const lo = int2 >>> 0 // full 32 bits
 
     // 53-bit integer
     const combined = hi * 4294967296 + lo

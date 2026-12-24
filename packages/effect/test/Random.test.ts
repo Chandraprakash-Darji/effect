@@ -57,6 +57,24 @@ describe("Random", () => {
         assert.isAtLeast(value, Number.MIN_SAFE_INTEGER)
         assert.isAtMost(value, Number.MAX_SAFE_INTEGER)
       }))
+
+    it.effect("generates even and odd integers", () =>
+      Effect.gen(function*() {
+        const draws = Effect.all(Array.from({ length: 100 }, () => Random.nextInt))
+        for (const values of [yield* draws, yield* Random.withSeed(draws, "parity")]) {
+          assert.isTrue(values.every(Number.isSafeInteger))
+          assert.isTrue(values.some((value) => value % 2 === 0))
+          assert.isTrue(values.some((value) => value % 2 !== 0))
+        }
+      }))
+
+    it.effect("advances a seeded sequence like next", () =>
+      Effect.gen(function*() {
+        const [, afterNext] = yield* Effect.all([Random.next, Random.next]).pipe(Random.withSeed("advance"))
+        const [, afterNextInt] = yield* Effect.all([Random.nextInt, Random.next]).pipe(Random.withSeed("advance"))
+
+        assert.strictEqual(afterNextInt, afterNext)
+      }))
   })
 
   describe("nextBetween", () => {

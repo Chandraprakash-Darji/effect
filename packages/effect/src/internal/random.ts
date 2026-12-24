@@ -1,13 +1,23 @@
 import * as Context from "../Context.ts"
 import type { Random as RandomService } from "../Random.ts"
 
+/**
+ * Safe integers need 54 random bits and `draw` has only 53, so `lowBit` adds the
+ * last one. Returns `undefined` for the one combination that is out of range.
+ *
+ * @internal
+ */
+export const toSafeInteger = (draw: number, lowBit: number): number | undefined => {
+  const value = draw * 2 ** 54 + Number.MIN_SAFE_INTEGER + lowBit
+  return value > Number.MAX_SAFE_INTEGER ? undefined : value
+}
+
+const nextIntUnsafe = (): number => toSafeInteger(Math.random(), Math.random() < 0.5 ? 0 : 1) ?? nextIntUnsafe()
+
 /** @internal */
 export const Random: Context.Reference<RandomService> = Context.Reference<RandomService>("effect/Random", {
   defaultValue: () => ({
-    nextIntUnsafe() {
-      return Math.floor(Math.random() * (Number.MAX_SAFE_INTEGER - Number.MIN_SAFE_INTEGER + 1)) +
-        Number.MIN_SAFE_INTEGER
-    },
+    nextIntUnsafe,
     nextDoubleUnsafe() {
       return Math.random()
     }
