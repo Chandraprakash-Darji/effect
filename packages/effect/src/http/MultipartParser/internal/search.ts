@@ -120,10 +120,8 @@ export function make(
         let earliestIndex = -1
         for (let i = 0, len = indexes.length; i < len; i++) {
           const index = indexes[i]
-          if (
-            chunk[chunkLength - 1 - index] === state.firstByte &&
-            i > earliestIndex
-          ) {
+          // indexes ascend, so the last hit is the earliest possible start
+          if (chunk[chunkLength - 1 - index] === state.firstByte) {
             earliestIndex = index
           }
         }
