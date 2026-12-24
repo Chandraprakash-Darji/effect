@@ -1,6 +1,6 @@
 import { assert, describe, it, test } from "@effect/vitest"
 import { strictEqual } from "@effect/vitest/utils"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Pool, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Pool, Scheduler, Scope } from "effect"
 
 describe("ManagedRuntime", () => {
   test("memoizes the layer build", async () => {
@@ -257,6 +257,30 @@ describe("ManagedRuntime", () => {
       yield* Fiber.join(first)
       yield* Fiber.join(second)
       assert.deepEqual(events, ["layer released", "second disposeEffect done"])
+    }))
+
+  it.effect("rejects new work when the layer build completes during disposal", () =>
+    Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const proceed = yield* Deferred.make<void>()
+      const runtime = ManagedRuntime.make(Layer.effectDiscard(
+        Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(proceed))
+      ))
+      const contextEffect = runtime.contextEffect
+      const build = yield* Effect.forkChild(contextEffect, { startImmediately: true })
+      yield* Deferred.await(started)
+      const dispose = yield* runtime.disposeEffect.pipe(
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, 1),
+        Effect.forkChild({ startImmediately: true })
+      )
+      // Disposal yields between rejecting new work and interrupting the build.
+      while (runtime.contextEffect === contextEffect) yield* Effect.yieldNow
+      yield* Deferred.succeed(proceed, undefined)
+      yield* Fiber.join(dispose)
+      assert.isTrue(Exit.isSuccess(yield* Fiber.await(build)))
+
+      const exit = yield* Effect.promise(() => runtime.runPromiseExit(Effect.void))
+      assert.isTrue(Exit.hasDies(exit))
     }))
 
   test("a layer build interrupted by dispose can dispose the runtime", async () => {

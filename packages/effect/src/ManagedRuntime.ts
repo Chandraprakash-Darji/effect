@@ -365,7 +365,8 @@ export const make = <R, ER>(
           Layer.buildWithMemoMap(layer, memoMap, layerScope),
           (context) =>
             Effect.sync(() => {
-              self.cachedContext = context
+              // The build can complete before disposal interrupts it.
+              if (disposed === undefined) self.cachedContext = context
             })
         ),
         {
