@@ -335,7 +335,9 @@ function compareTypedArrays(self: Uint8Array, that: Uint8Array): boolean {
     return false
   }
   for (let i = 0; i < self.length; i++) {
-    if (self[i] !== that[i]) {
+    const a = self[i]
+    const b = that[i]
+    if (a !== b && (a === a || b === b)) {
       return false
     }
   }

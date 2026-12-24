@@ -579,6 +579,19 @@ describe("Equal.equals", () => {
     })
   })
 
+  describe("typed arrays", () => {
+    it("should treat NaN elements as equal", () => {
+      for (const TypedArray of [Float32Array, Float64Array]) {
+        const self = TypedArray.of(1, NaN)
+        const that = self.slice()
+        expect(Equal.equals(self, that)).toBe(true)
+        expect(Hash.hash(self)).toBe(Hash.hash(that))
+        expect(Equal.equals(self, TypedArray.of(1, 2))).toBe(false)
+        expect(Equal.equals(TypedArray.of(1, 2), self)).toBe(false)
+      }
+    })
+  })
+
   describe("DataView objects", () => {
     it("should compare viewed bytes", () => {
       const self = new DataView(Uint8Array.of(1).buffer)
