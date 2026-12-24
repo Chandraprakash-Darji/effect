@@ -16,6 +16,7 @@ import type { NonEmptyReadonlyArray } from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Effectable from "effect/Effectable"
 import * as Fiber from "effect/Fiber"
@@ -27,7 +28,7 @@ import * as Pipeable from "effect/Pipeable"
 import type * as Queue from "effect/Queue"
 import type * as Reactivity from "effect/reactivity/Reactivity"
 import type * as Record from "effect/Record"
-import * as References from "effect/References"
+import * as Scheduler from "effect/Scheduler"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import * as SchemaParser from "effect/SchemaParser"
@@ -2007,46 +2008,83 @@ const QueryBuilderProto: Omit<
     readonly durability?: IDBTransactionDurability
   }) {
     return (effect) =>
-      Effect.try({
-        try: () => this.database.current.transaction(options.tables, options.mode, options),
-        catch: (cause) => new IndexedDbQueryError({ reason: "TransactionError", cause })
-      }).pipe(
-        Effect.flatMap((transaction) =>
-          Effect.provideService(effect, IndexedDbTransaction, transaction).pipe(
-            Effect.onExit((exit) =>
-              exit._tag === "Success" ? awaitTransaction(transaction) : abortTransaction(transaction)
+      Effect.flatMap(Scheduler.Scheduler, (parent) => {
+        const scheduler = new TransactionScheduler(parent)
+        return Effect.try({
+          try: () => this.database.current.transaction(options.tables, options.mode, options),
+          catch: (cause) => new IndexedDbQueryError({ reason: "TransactionError", cause })
+        }).pipe(
+          Effect.flatMap((transaction) => {
+            // The transaction can finish before the effect does
+            const awaitFinished = observeTransaction(transaction)
+            return Effect.provideService(effect, IndexedDbTransaction, transaction).pipe(
+              Effect.onExit((exit) => {
+                // The fiber can yield to the event loop after this, which commits
+                if (exit._tag === "Failure") abortTransaction(transaction)
+                scheduler.current = parent
+                return exit._tag === "Success" ? awaitFinished : Effect.void
+              })
             )
-          )
-        ),
-        // To prevent async gaps between transaction queries
-        Effect.provideService(References.PreventSchedulerYield, true)
-      )
+          }),
+          Effect.provideService(Scheduler.Scheduler, scheduler)
+        )
+      })
   }
 }
 
-const abortTransaction = (transaction: globalThis.IDBTransaction) =>
-  Effect.try({
-    try: () => transaction.abort(),
-    catch: () => undefined
-  }).pipe(Effect.ignore)
+const microtaskScheduler = new Scheduler.MixedScheduler("sync")
 
-const awaitTransaction = (transaction: globalThis.IDBTransaction) =>
-  Effect.callback<void, IndexedDbQueryError>((resume) => {
-    transaction.oncomplete = () => {
-      resume(Effect.void)
+// A transaction finishes once control returns to the event loop while it has no
+// pending request, so fibers that yield have to resume in microtasks. Fibers
+// that outlive the effect of the transaction go back to the parent scheduler.
+class TransactionScheduler implements Scheduler.Scheduler {
+  readonly executionMode: Scheduler.Scheduler["executionMode"]
+  readonly parent: Scheduler.Scheduler
+  current: Scheduler.Scheduler = microtaskScheduler
+  constructor(parent: Scheduler.Scheduler) {
+    this.executionMode = parent.executionMode
+    this.parent = parent
+  }
+  shouldYield(fiber: Fiber.Fiber<unknown, unknown>): boolean {
+    return this.current.shouldYield(fiber)
+  }
+  makeDispatcher(): Scheduler.SchedulerDispatcher {
+    const microtasks = microtaskScheduler.makeDispatcher()
+    const parent = this.parent.makeDispatcher()
+    return {
+      scheduleTask: (task, priority) =>
+        (this.current === this.parent ? parent : microtasks).scheduleTask(task, priority),
+      flush() {
+        microtasks.flush()
+        parent.flush()
+      }
     }
-    transaction.onabort = () => {
-      resume(
-        Effect.fail(
-          new IndexedDbQueryError({
-            reason: "TransactionError",
-            cause: transaction.error
-          })
-        )
+  }
+}
+
+const abortTransaction = (transaction: globalThis.IDBTransaction) => {
+  try {
+    transaction.abort()
+  } catch {
+    // The transaction has already finished
+  }
+}
+
+const observeTransaction = (transaction: globalThis.IDBTransaction) => {
+  const finished = Deferred.makeUnsafe<void, IndexedDbQueryError>()
+  transaction.addEventListener("complete", () => Deferred.doneUnsafe(finished, Effect.void))
+  transaction.addEventListener("abort", () =>
+    Deferred.doneUnsafe(
+      finished,
+      Effect.fail(
+        new IndexedDbQueryError({
+          reason: "TransactionError",
+          cause: transaction.error
+        })
       )
-    }
-    return abortTransaction(transaction)
-  })
+    ))
+  return Deferred.await(finished)
+}
 
 /**
  * Creates an `IndexedDbQueryBuilder` from an open database reference, key-range constructor, table map, and reactivity service.
